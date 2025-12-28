@@ -1,0 +1,31 @@
+# --- Line ending policy ---
+# Default: enforce LF in the repository and working copies (cross‑platform friendly)
+* text eol=lf
+
+# Windows-specific scripts should keep CRLF in working copy
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Shell scripts: LF
+*.sh text eol=lf
+
+# Mark common binary formats (no line-ending conversions)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.7z binary
+*.rar binary
+*.tar binary
+*.pth binary
+*.pt binary
+*.pkl binary
+*.onnx binary
+*.npy binary
+*.npz binary
+*.exe binary
+*.dll binary
