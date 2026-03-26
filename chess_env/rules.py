@@ -1,4 +1,4 @@
-import python-chess
+import chess
 from typing import List
 
 

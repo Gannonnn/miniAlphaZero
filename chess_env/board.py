@@ -1,6 +1,6 @@
-from typing import Optional, Tuple
+from typing import Optional
 import numpy as np
-import python-chess
+import chess
 
 from config import BOARD_CHANNELS, BOARD_SIZE, NUM_SQUARES, POLICY_SIZE, PROMOTION_PIECES
 
@@ -46,7 +46,7 @@ def move_to_index(move: chess.Move) -> int:
 
 def index_to_move(index: int, board: chess.Board) -> Optional[chess.Move]:
     base, promo_index = divmod(index, len(PROMOTION_PIECES))
-    from_to, _ = divmod(base, 1)  # no-op, keep style
+    from_to = base
     from_sq, to_sq = divmod(from_to, NUM_SQUARES)
     promotion = INDEX_TO_PROMO.get(promo_index)
     move = chess.Move(from_sq, to_sq, promotion=promotion)

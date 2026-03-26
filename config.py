@@ -2,7 +2,11 @@ import os
 
 # General
 SEED = 42
-DEVICE = "cuda" if os.environ.get("USE_CUDA", "0") == "1" else "cpu"
+try:
+    import torch
+    DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+except Exception:
+    DEVICE = "cpu"
 SAVE_DIR = "checkpoints"
 OS_MAKEDIRS_EXIST_OK = True
 
