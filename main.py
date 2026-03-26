@@ -54,21 +54,43 @@ class RunConfig:
     opening_heuristic_plies: int = 12
     opening_heuristic_blend: float = 0.25
     value_heuristic_weight: float = 0.10
+    repeat_position_penalty: float = 0.08
+    backtrack_move_penalty: float = 0.35
+    halfmove_penalty_weight: float = 0.015
+    draw_penalty: float = 0.15
+    aggression_blend: float = 0.22
+    capture_bonus: float = 0.30
+    check_bonus: float = 0.22
+    promotion_bonus: float = 0.18
+    backward_non_capture_penalty: float = 0.55
 
 
 def _apply_preset(cfg: RunConfig, preset: str) -> RunConfig:
     if preset == "fast":
         cfg.iterations = 12
-        cfg.self_play_games = 30
-        cfg.mcts_sims = 48
+        cfg.self_play_games = 12
+        cfg.mcts_sims = 24
+        cfg.max_moves_per_game = 180
         cfg.channels = 64
         cfg.res_blocks = 4
         cfg.batch_size = 128
-        cfg.policy_topk = 16
-        cfg.alpha_beta_depth = 1
-        cfg.alpha_beta_topk = 12
+        cfg.policy_topk = 12
+        cfg.alpha_beta_depth = 0
+        cfg.alpha_beta_topk = 8
+        cfg.opening_heuristic_plies = 0
         cfg.opening_heuristic_blend = 0.20
-        cfg.value_heuristic_weight = 0.08
+        cfg.value_heuristic_weight = 0.14
+        cfg.repeat_position_penalty = 0.12
+        cfg.backtrack_move_penalty = 0.45
+        cfg.halfmove_penalty_weight = 0.02
+        cfg.draw_penalty = 0.35
+        cfg.aggression_blend = 0.38
+        cfg.capture_bonus = 0.42
+        cfg.check_bonus = 0.34
+        cfg.promotion_bonus = 0.24
+        cfg.backward_non_capture_penalty = 0.70
+        # Keep fast preset stable on consumer GPUs by default.
+        cfg.use_amp = False
     elif preset == "quality":
         cfg.iterations = 20
         cfg.self_play_games = 60
@@ -80,7 +102,16 @@ def _apply_preset(cfg: RunConfig, preset: str) -> RunConfig:
         cfg.alpha_beta_depth = 2
         cfg.alpha_beta_topk = 16
         cfg.opening_heuristic_blend = 0.25
-        cfg.value_heuristic_weight = 0.10
+        cfg.value_heuristic_weight = 0.16
+        cfg.repeat_position_penalty = 0.12
+        cfg.backtrack_move_penalty = 0.35
+        cfg.halfmove_penalty_weight = 0.015
+        cfg.draw_penalty = 0.28
+        cfg.aggression_blend = 0.30
+        cfg.capture_bonus = 0.36
+        cfg.check_bonus = 0.28
+        cfg.promotion_bonus = 0.22
+        cfg.backward_non_capture_penalty = 0.60
     return cfg
 
 
@@ -95,70 +126,122 @@ def _set_seed(seed: int):
 def _build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="miniAlphaZero chess training loop")
     p.add_argument("--preset", type=str, choices=["custom", "fast", "quality"], default="custom")
-    p.add_argument("--iterations", type=int, default=20)
-    p.add_argument("--self_play_games", type=int, default=60)
-    p.add_argument("--mcts_sims", type=int, default=100)
-    p.add_argument("--max_moves", type=int, default=256)
-    p.add_argument("--batch_size", type=int, default=128)
-    p.add_argument("--epochs", type=int, default=1)
-    p.add_argument("--lr", type=float, default=1e-3)
-    p.add_argument("--weight_decay", type=float, default=1e-4)
-    p.add_argument("--buffer_capacity", type=int, default=200_000)
-    p.add_argument("--channels", type=int, default=96)
-    p.add_argument("--res_blocks", type=int, default=6)
-    p.add_argument("--save_every", type=int, default=1)
-    p.add_argument("--save_dir", type=str, default=SAVE_DIR)
+    p.add_argument("--iterations", type=int, default=None)
+    p.add_argument("--self_play_games", type=int, default=None)
+    p.add_argument("--mcts_sims", type=int, default=None)
+    p.add_argument("--max_moves", type=int, default=None)
+    p.add_argument("--batch_size", type=int, default=None)
+    p.add_argument("--epochs", type=int, default=None)
+    p.add_argument("--lr", type=float, default=None)
+    p.add_argument("--weight_decay", type=float, default=None)
+    p.add_argument("--buffer_capacity", type=int, default=None)
+    p.add_argument("--channels", type=int, default=None)
+    p.add_argument("--res_blocks", type=int, default=None)
+    p.add_argument("--save_every", type=int, default=None)
+    p.add_argument("--save_dir", type=str, default=None)
     p.add_argument("--seed", type=int, default=SEED)
     p.add_argument("--load", type=str, default="")
-    p.add_argument("--use_amp", type=int, default=1, help="1=enable cuda autocast, 0=disable")
-    p.add_argument("--policy_topk", type=int, default=24)
-    p.add_argument("--alpha_beta_depth", type=int, default=2)
-    p.add_argument("--alpha_beta_topk", type=int, default=16)
-    p.add_argument("--resign_enabled", type=int, default=1, help="1=enable resign, 0=disable")
-    p.add_argument("--resign_threshold", type=float, default=-0.92)
-    p.add_argument("--resign_streak", type=int, default=3)
-    p.add_argument("--min_resign_move", type=int, default=20)
-    p.add_argument("--repetition_draw", type=int, default=1, help="1=early draw on repetition claims")
-    p.add_argument("--opening_heuristic_plies", type=int, default=12)
-    p.add_argument("--opening_heuristic_blend", type=float, default=0.25)
-    p.add_argument("--value_heuristic_weight", type=float, default=0.10)
+    p.add_argument("--use_amp", type=int, default=None, help="1=enable cuda autocast, 0=disable")
+    p.add_argument("--policy_topk", type=int, default=None)
+    p.add_argument("--alpha_beta_depth", type=int, default=None)
+    p.add_argument("--alpha_beta_topk", type=int, default=None)
+    p.add_argument("--resign_enabled", type=int, default=None, help="1=enable resign, 0=disable")
+    p.add_argument("--resign_threshold", type=float, default=None)
+    p.add_argument("--resign_streak", type=int, default=None)
+    p.add_argument("--min_resign_move", type=int, default=None)
+    p.add_argument("--repetition_draw", type=int, default=None, help="1=early draw on repetition claims")
+    p.add_argument("--opening_heuristic_plies", type=int, default=None)
+    p.add_argument("--opening_heuristic_blend", type=float, default=None)
+    p.add_argument("--value_heuristic_weight", type=float, default=None)
+    p.add_argument("--repeat_position_penalty", type=float, default=None)
+    p.add_argument("--backtrack_move_penalty", type=float, default=None)
+    p.add_argument("--halfmove_penalty_weight", type=float, default=None)
+    p.add_argument("--draw_penalty", type=float, default=None)
+    p.add_argument("--aggression_blend", type=float, default=None)
+    p.add_argument("--capture_bonus", type=float, default=None)
+    p.add_argument("--check_bonus", type=float, default=None)
+    p.add_argument("--promotion_bonus", type=float, default=None)
+    p.add_argument("--backward_non_capture_penalty", type=float, default=None)
     return p
 
 
 def main():
     args = _build_arg_parser().parse_args()
-    cfg = RunConfig(
-        iterations=args.iterations,
-        self_play_games=args.self_play_games,
-        mcts_sims=args.mcts_sims,
-        max_moves_per_game=args.max_moves,
-        batch_size=args.batch_size,
-        epochs=args.epochs,
-        lr=args.lr,
-        weight_decay=args.weight_decay,
-        buffer_capacity=args.buffer_capacity,
-        channels=args.channels,
-        res_blocks=args.res_blocks,
-        save_every=args.save_every,
-        save_dir=args.save_dir,
-        seed=args.seed,
-        use_amp=bool(args.use_amp),
-        policy_topk=args.policy_topk,
-        alpha_beta_depth=args.alpha_beta_depth,
-        alpha_beta_topk=args.alpha_beta_topk,
-        resign_enabled=bool(args.resign_enabled),
-        resign_threshold=args.resign_threshold,
-        resign_streak=args.resign_streak,
-        min_resign_move=args.min_resign_move,
-        repetition_draw=bool(args.repetition_draw),
-        opening_heuristic_plies=args.opening_heuristic_plies,
-        opening_heuristic_blend=args.opening_heuristic_blend,
-        value_heuristic_weight=args.value_heuristic_weight,
-    )
+    cfg = RunConfig(seed=args.seed)
     cfg = _apply_preset(cfg, args.preset)
 
+    # CLI values should override the chosen preset when provided.
+    if args.iterations is not None:
+        cfg.iterations = args.iterations
+    if args.self_play_games is not None:
+        cfg.self_play_games = args.self_play_games
+    if args.mcts_sims is not None:
+        cfg.mcts_sims = args.mcts_sims
+    if args.max_moves is not None:
+        cfg.max_moves_per_game = args.max_moves
+    if args.batch_size is not None:
+        cfg.batch_size = args.batch_size
+    if args.epochs is not None:
+        cfg.epochs = args.epochs
+    if args.lr is not None:
+        cfg.lr = args.lr
+    if args.weight_decay is not None:
+        cfg.weight_decay = args.weight_decay
+    if args.buffer_capacity is not None:
+        cfg.buffer_capacity = args.buffer_capacity
+    if args.channels is not None:
+        cfg.channels = args.channels
+    if args.res_blocks is not None:
+        cfg.res_blocks = args.res_blocks
+    if args.save_every is not None:
+        cfg.save_every = args.save_every
+    if args.save_dir is not None:
+        cfg.save_dir = args.save_dir
+    if args.use_amp is not None:
+        cfg.use_amp = bool(args.use_amp)
+    if args.policy_topk is not None:
+        cfg.policy_topk = args.policy_topk
+    if args.alpha_beta_depth is not None:
+        cfg.alpha_beta_depth = args.alpha_beta_depth
+    if args.alpha_beta_topk is not None:
+        cfg.alpha_beta_topk = args.alpha_beta_topk
+    if args.resign_enabled is not None:
+        cfg.resign_enabled = bool(args.resign_enabled)
+    if args.resign_threshold is not None:
+        cfg.resign_threshold = args.resign_threshold
+    if args.resign_streak is not None:
+        cfg.resign_streak = args.resign_streak
+    if args.min_resign_move is not None:
+        cfg.min_resign_move = args.min_resign_move
+    if args.repetition_draw is not None:
+        cfg.repetition_draw = bool(args.repetition_draw)
+    if args.opening_heuristic_plies is not None:
+        cfg.opening_heuristic_plies = args.opening_heuristic_plies
+    if args.opening_heuristic_blend is not None:
+        cfg.opening_heuristic_blend = args.opening_heuristic_blend
+    if args.value_heuristic_weight is not None:
+        cfg.value_heuristic_weight = args.value_heuristic_weight
+    if args.repeat_position_penalty is not None:
+        cfg.repeat_position_penalty = args.repeat_position_penalty
+    if args.backtrack_move_penalty is not None:
+        cfg.backtrack_move_penalty = args.backtrack_move_penalty
+    if args.halfmove_penalty_weight is not None:
+        cfg.halfmove_penalty_weight = args.halfmove_penalty_weight
+    if args.draw_penalty is not None:
+        cfg.draw_penalty = args.draw_penalty
+    if args.aggression_blend is not None:
+        cfg.aggression_blend = args.aggression_blend
+    if args.capture_bonus is not None:
+        cfg.capture_bonus = args.capture_bonus
+    if args.check_bonus is not None:
+        cfg.check_bonus = args.check_bonus
+    if args.promotion_bonus is not None:
+        cfg.promotion_bonus = args.promotion_bonus
+    if args.backward_non_capture_penalty is not None:
+        cfg.backward_non_capture_penalty = args.backward_non_capture_penalty
+
     # Keep profile outputs separate by default so you can train them in separate runs.
-    if args.save_dir == SAVE_DIR and args.preset in ("fast", "quality"):
+    if args.save_dir is None and args.preset in ("fast", "quality"):
         cfg.save_dir = os.path.join(SAVE_DIR, args.preset)
 
     os.makedirs(cfg.save_dir, exist_ok=True)
@@ -196,6 +279,15 @@ def main():
             opening_heuristic_plies=cfg.opening_heuristic_plies,
             opening_heuristic_blend=cfg.opening_heuristic_blend,
             value_heuristic_weight=cfg.value_heuristic_weight,
+            repeat_position_penalty=cfg.repeat_position_penalty,
+            backtrack_move_penalty=cfg.backtrack_move_penalty,
+            halfmove_penalty_weight=cfg.halfmove_penalty_weight,
+            draw_penalty=cfg.draw_penalty,
+            aggression_blend=cfg.aggression_blend,
+            capture_bonus=cfg.capture_bonus,
+            check_bonus=cfg.check_bonus,
+            promotion_bonus=cfg.promotion_bonus,
+            backward_non_capture_penalty=cfg.backward_non_capture_penalty,
         )
         samples = generate_self_play_data(model=model, device=device, cfg=sp_cfg, seed=cfg.seed + iteration)
         buffer.add_many(samples)

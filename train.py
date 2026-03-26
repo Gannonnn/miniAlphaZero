@@ -12,22 +12,35 @@ import torch.nn.functional as F
 Sample = Tuple[np.ndarray, np.ndarray, float]
 
 
+def _render_progress(prefix: str, current: int, total: int, width: int = 28) -> str:
+    total = max(1, total)
+    current = min(max(current, 0), total)
+    filled = int(width * current / total)
+    bar = "#" * filled + "-" * (width - filled)
+    pct = 100.0 * current / total
+    return f"{prefix} [{bar}] {current}/{total} ({pct:5.1f}%)"
+
+
 class ReplayBuffer:
     def __init__(self, capacity: int = 200_000):
         self._data: Deque[Sample] = deque(maxlen=capacity)
+        self._cache: List[Sample] | None = None
 
     def __len__(self) -> int:
         return len(self._data)
 
     def add_many(self, samples: List[Sample]):
         self._data.extend(samples)
+        self._cache = None
 
     def sample(self, batch_size: int) -> List[Sample]:
         if len(self._data) == 0:
             return []
+        if self._cache is None:
+            # Materialize once after writes; avoids rebuilding a list every batch step.
+            self._cache = list(self._data)
         idx = np.random.randint(0, len(self._data), size=batch_size)
-        items = list(self._data)
-        return [items[i] for i in idx]
+        return [self._cache[i] for i in idx]
 
 
 @dataclass
@@ -63,11 +76,13 @@ def train_one_iteration(
         return {"loss": 0.0, "policy_loss": 0.0, "value_loss": 0.0}
 
     steps = max(1, len(buffer) // cfg.batch_size)
+    total_steps = max(1, cfg.epochs * steps)
+    done_steps = 0
     running_loss = 0.0
     running_policy = 0.0
     running_value = 0.0
     use_amp = bool(cfg.use_amp and str(device).startswith("cuda"))
-    scaler = torch.cuda.amp.GradScaler(enabled=use_amp)
+    scaler = torch.amp.GradScaler("cuda", enabled=use_amp)
 
     for _ in range(cfg.epochs):
         for _ in range(steps):
@@ -95,6 +110,11 @@ def train_one_iteration(
             running_loss += float(loss.item())
             running_policy += float(policy_loss.item())
             running_value += float(value_loss.item())
+            done_steps += 1
+            print(_render_progress("Training ", done_steps, total_steps), end="\r", flush=True)
+
+    if total_steps > 0:
+        print()
 
     denom = max(1, steps * cfg.epochs)
     return {

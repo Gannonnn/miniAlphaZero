@@ -176,11 +176,14 @@ class MCTS:
     @torch.no_grad()
     def _predict(self, board: chess.Board) -> Tuple[np.ndarray, float]:
         x = torch.from_numpy(encode_board(board)).unsqueeze(0).to(self.device)
-        with torch.autocast(
-            device_type="cuda",
-            dtype=torch.float16,
-            enabled=self.use_amp,
-        ):
+        if self.use_amp:
+            with torch.autocast(
+                device_type="cuda",
+                dtype=torch.float16,
+                enabled=True,
+            ):
+                p_logits, v = self.model(x)
+        else:
             p_logits, v = self.model(x)
         p = torch.softmax(p_logits.squeeze(0), dim=0).cpu().numpy().astype(np.float32)
 
