@@ -56,80 +56,33 @@ minialphazero/
 
 ## Quick Start (Windows / PowerShell)
 1. Activate virtual environment:
-```
 .\.venv\Scripts\Activate.ps1
-```
 
-2. Fast training (stable defaults, GPU if available):
-```
-.\.venv\Scripts\python.exe -m main --preset fast
-```
-
-3. Faster iteration command (the one used during tuning):
-```
+2. Fast training:
 .\.venv\Scripts\python.exe -m main --preset fast --self_play_games 12 --mcts_sims 24 --policy_topk 12 --alpha_beta_depth 0 --alpha_beta_topk 8
-```
+
+3. Faster iteration command:
+.\.venv\Scripts\python.exe -m main --preset fast --self_play_games 12 --mcts_sims 24 --policy_topk 12 --alpha_beta_depth 0 --alpha_beta_topk 8
 
 4. Higher-quality training:
-```
 .\.venv\Scripts\python.exe -m main --preset quality
-```
-
-5. Confirm GPU is visible to PyTorch:
-```
-.\.venv\Scripts\python.exe -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CPU')"
-```
-
-## Core Commands
-
-Train from scratch:
-```
-.\.venv\Scripts\python.exe -m main --preset fast
-```
 
 Resume from checkpoint:
-```
-.\.venv\Scripts\python.exe -m main --preset fast --load checkpoints\fast\iter_012.pt
-```
+.\.venv\Scripts\python.exe -m main --preset fast --load checkpoints\fast\final.pt
 
-Disable AMP explicitly (if you ever see NaNs):
-```
-.\.venv\Scripts\python.exe -m main --preset fast --use_amp 0
-```
-
-Lower learning rate (optional stability fallback):
-```
+Lower learning rate:
 .\.venv\Scripts\python.exe -m main --preset fast --lr 3e-4
-```
 
-## Arena Evaluation
-
-Evaluate checkpoint A vs checkpoint B:
-```
-.\.venv\Scripts\python.exe -m arena --model_a checkpoints\fast\iter_010.pt --model_b checkpoints\fast\iter_020.pt --games 20
-```
-
+## Arena mode (two checkpoints play eachother)
 Save all moves from the last arena game to a file:
-```
-.\.venv\Scripts\python.exe -m arena --model_a checkpoints\fast\iter_010.pt --model_b checkpoints\fast\iter_020.pt --games 20 --save_last_game_moves last_game.json
-```
-
-Optional in-terminal board print during arena:
-```
-.\.venv\Scripts\python.exe -m arena --model_a checkpoints\fast\iter_010.pt --model_b checkpoints\fast\iter_020.pt --games 2 --show_board 1 --move_delay 0.1
-```
+.\.venv\Scripts\python.exe -m arena --model_a checkpoints\fast\iter_011.pt --model_b checkpoints\fast\iter_012.pt --games 1 --sims 16 --alpha_beta_depth 0 --alpha_beta_topk 8 --forced_attack_color none --save_last_game_moves last_game.json --save_attack_pair_moves attack_pair.json
 
 ## Move Visualizers
-
-Interactive terminal visualizer:
-```
-.\.venv\Scripts\python.exe -m visualizer --moves_file last_game.json
-```
-
 Simple GUI visualizer:
-```
 .\.venv\Scripts\python.exe -m visualizer_gui --moves_file last_game.json
-```
+
+Open the attack-pair game:
+.\.venv\Scripts\python.exe -m visualizer_gui --moves_file attack_pair.json --game_index 0
 
 GUI controls:
 - First / Prev / Next / Last
